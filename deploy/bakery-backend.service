@@ -1,0 +1,15 @@
+[Unit]
+Description=Bakery Billing System backend
+After=network.target postgresql.service
+
+[Service]
+Type=simple
+User=bakery
+WorkingDirectory=/opt/bakery-billing/backend
+EnvironmentFile=/opt/bakery-billing/backend/.env
+ExecStart=/usr/bin/node dist/server.js
+Restart=on-failure
+RestartSec=5
+
+[Install]
+WantedBy=multi-user.target

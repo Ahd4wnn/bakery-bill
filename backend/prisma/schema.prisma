@@ -1,0 +1,259 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+enum Role {
+  ADMIN
+  OWNER
+  SALESPERSON
+  PRODUCTION_STAFF
+}
+
+enum PaymentMethod {
+  CASH
+  CARD
+  UPI
+  OTHER
+  UPI_CASH
+  DUE
+}
+
+enum NotificationType {
+  OUT_OF_STOCK
+  LOW_STOCK
+  EXPIRING_SOON
+  ADMIN_BROADCAST
+}
+
+model User {
+  id           String   @id @default(cuid())
+  name         String
+  email        String   @unique
+  phone        String?
+  passwordHash String
+  /// Set once a user links "Continue with Google" (register or sign-in);
+  /// null for password-only accounts. A random password hash is still
+  /// generated for Google-only signups since `passwordHash` is required.
+  googleId     String?  @unique
+  role         Role
+  isActive     Boolean  @default(true)
+  bakeryId     String?
+  bakery       Bakery?  @relation("BakeryStaff", fields: [bakeryId], references: [id], onDelete: SetNull)
+  createdById  String?
+  createdBy    User?    @relation("UserCreatedBy", fields: [createdById], references: [id], onDelete: SetNull)
+  createdUsers User[]   @relation("UserCreatedBy")
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+
+  ownedBakery   Bakery?       @relation("BakeryOwner")
+  salesMade     Sale[]        @relation("SaleSalesperson")
+  batchesMade   StockBatch[]  @relation("BatchCreatedBy")
+  expensesAdded Expense[]     @relation("ExpenseAddedBy")
+
+  @@index([bakeryId])
+}
+
+model Bakery {
+  id         String   @id @default(cuid())
+  name       String
+  address    String?
+  phone      String?
+  email      String?
+  logoUrl    String?
+  isActive   Boolean  @default(true)
+  ownerId    String   @unique
+  owner      User     @relation("BakeryOwner", fields: [ownerId], references: [id], onDelete: Restrict)
+  invoiceSeq Int      @default(0)
+  upiId      String?
+  gstEnabled Boolean  @default(true)
+  gstRate    Decimal  @default(5) @db.Decimal(5, 2)
+
+  /// Trial/subscription: a self-registered bakery gets a 30-day trial with
+  /// `enforceSubscription` turned on by the register endpoint. The schema
+  /// default is `false` so this migration can't retroactively lock out any
+  /// bakery that already existed before this feature shipped -- Admin can
+  /// then opt individual existing bakeries in (or exempt any bakery,
+  /// including new ones) from the Owners tab. `isSubscribed` is flipped by
+  /// hand once payment is confirmed -- there's no payment gateway wired up,
+  /// so this is a manual "mark as paid".
+  trialEndsAt         DateTime @default(now())
+  isSubscribed        Boolean  @default(false)
+  enforceSubscription Boolean  @default(false)
+
+  createdAt  DateTime @default(now())
+  updatedAt  DateTime @updatedAt
+
+  staff         User[]         @relation("BakeryStaff")
+  categories    Category[]
+  products      Product[]
+  customers     Customer[]
+  sales         Sale[]
+  expenses      Expense[]
+  notifications Notification[]
+}
+
+model Category {
+  id        String   @id @default(cuid())
+  bakeryId  String
+  bakery    Bakery   @relation(fields: [bakeryId], references: [id], onDelete: Restrict)
+  name      String
+  color     String?
+  icon      String?
+  createdAt DateTime @default(now())
+
+  products Product[]
+
+  @@unique([bakeryId, name])
+  @@index([bakeryId])
+}
+
+model Product {
+  id               String   @id @default(cuid())
+  bakeryId         String
+  bakery           Bakery   @relation(fields: [bakeryId], references: [id], onDelete: Restrict)
+  categoryId       String?
+  category         Category? @relation(fields: [categoryId], references: [id], onDelete: SetNull)
+  name             String
+  description      String?
+  unitPrice        Decimal  @db.Decimal(10, 2)
+  unit             String   @default("pcs")
+  imageUrl         String?
+  barcode          String?  @unique
+  reorderThreshold Int      @default(5)
+  currentStock     Int      @default(0)
+  isActive         Boolean  @default(true)
+  createdAt        DateTime @default(now())
+  updatedAt        DateTime @updatedAt
+
+  batches       StockBatch[]
+  saleItems     SaleItem[]
+  notifications Notification[]
+
+  @@index([bakeryId])
+  @@index([categoryId])
+}
+
+model StockBatch {
+  id           String   @id @default(cuid())
+  productId    String
+  product      Product  @relation(fields: [productId], references: [id], onDelete: Restrict)
+  batchNo      String
+  mfgDate      DateTime
+  expDate      DateTime
+  quantity     Int
+  remainingQty Int
+  createdById  String
+  createdBy    User     @relation("BatchCreatedBy", fields: [createdById], references: [id], onDelete: Restrict)
+  createdAt    DateTime @default(now())
+
+  saleItems SaleItem[]
+
+  @@index([productId])
+  @@index([expDate])
+}
+
+model Customer {
+  id        String   @id @default(cuid())
+  bakeryId  String
+  bakery    Bakery   @relation(fields: [bakeryId], references: [id], onDelete: Restrict)
+  name      String
+  phone     String?
+  email     String?
+  address   String?
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  sales Sale[]
+
+  @@index([bakeryId])
+}
+
+model Sale {
+  id              String        @id @default(cuid())
+  bakeryId        String
+  bakery          Bakery        @relation(fields: [bakeryId], references: [id], onDelete: Restrict)
+  salespersonId   String
+  salesperson     User          @relation("SaleSalesperson", fields: [salespersonId], references: [id], onDelete: Restrict)
+  customerId      String?
+  customer        Customer?     @relation(fields: [customerId], references: [id], onDelete: SetNull)
+  invoiceNo       String        @unique
+  subtotal        Decimal       @db.Decimal(10, 2)
+  discount        Decimal       @default(0) @db.Decimal(10, 2)
+  tax             Decimal       @default(0) @db.Decimal(10, 2)
+  totalAmount     Decimal       @db.Decimal(10, 2)
+  paymentMethod   PaymentMethod @default(CASH)
+  amountPaid      Decimal       @default(0) @db.Decimal(10, 2)
+  clientRequestId String?       @unique
+  createdAt       DateTime      @default(now())
+
+  items SaleItem[]
+
+  @@index([bakeryId])
+  @@index([salespersonId])
+}
+
+model SaleItem {
+  id        String      @id @default(cuid())
+  saleId    String
+  sale      Sale        @relation(fields: [saleId], references: [id], onDelete: Restrict)
+  productId String
+  product   Product     @relation(fields: [productId], references: [id], onDelete: Restrict)
+  batchId   String?
+  batch     StockBatch? @relation(fields: [batchId], references: [id], onDelete: SetNull)
+  quantity  Int
+  unitPrice Decimal     @db.Decimal(10, 2)
+  subtotal  Decimal     @db.Decimal(10, 2)
+
+  @@index([saleId])
+  @@index([productId])
+}
+
+model Expense {
+  id          String   @id @default(cuid())
+  bakeryId    String
+  bakery      Bakery   @relation(fields: [bakeryId], references: [id], onDelete: Restrict)
+  category    String
+  amount      Decimal  @db.Decimal(10, 2)
+  description String?
+  addedById   String
+  addedBy     User     @relation("ExpenseAddedBy", fields: [addedById], references: [id], onDelete: Restrict)
+  date        DateTime @default(now())
+  createdAt   DateTime @default(now())
+
+  @@index([bakeryId])
+}
+
+model Notification {
+  id        String           @id @default(cuid())
+  bakeryId  String
+  bakery    Bakery           @relation(fields: [bakeryId], references: [id], onDelete: Restrict)
+  type      NotificationType
+  productId String?
+  product   Product?         @relation(fields: [productId], references: [id], onDelete: SetNull)
+  message   String
+  isRead    Boolean          @default(false)
+  createdAt DateTime         @default(now())
+
+  @@index([bakeryId])
+  @@index([isRead])
+}
+
+model ErrorLog {
+  id        String   @id @default(cuid())
+  source    String
+  level     String   @default("error")
+  message   String
+  stack     String?
+  context   Json?
+  userId    String?
+  bakeryId  String?
+  createdAt DateTime @default(now())
+
+  @@index([createdAt])
+  @@index([source])
+}

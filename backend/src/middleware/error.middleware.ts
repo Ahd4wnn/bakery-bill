@@ -1,0 +1,27 @@
+import { NextFunction, Request, Response } from "express";
+import { ZodError } from "zod";
+import { logError } from "../services/log.service";
+
+/** Central error handler — must be registered last. Logs to ErrorLog and never leaks stacks to clients. */
+export function errorHandler(err: unknown, req: Request, res: Response, _next: NextFunction) {
+  if (err instanceof ZodError) {
+    res.status(400).json({ error: err.flatten() });
+    return;
+  }
+
+  const message = err instanceof Error ? err.message : "Unknown error";
+  const stack = err instanceof Error ? err.stack : undefined;
+
+  void logError({
+    source: `${req.method} ${req.path}`,
+    message,
+    stack,
+    userId: req.user?.sub,
+    bakeryId: req.user?.bakeryId ?? undefined,
+    context: { body: req.body, query: req.query },
+  });
+
+  // eslint-disable-next-line no-console
+  console.error(err);
+  res.status(500).json({ error: "Something went wrong. Please try again." });
+}

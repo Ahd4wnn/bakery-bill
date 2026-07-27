@@ -1,0 +1,20 @@
+# Backend
+backend/node_modules/
+backend/dist/
+backend/.env
+backend/uploads/products/*
+!backend/uploads/products/.gitkeep
+
+# Frontend (Flutter)
+frontend/.dart_tool/
+frontend/.flutter-plugins
+frontend/.flutter-plugins-dependencies
+frontend/build/
+frontend/android/local.properties
+frontend/android/key.properties
+frontend/android/**/*.jks
+frontend/.packages
+
+# OS / editor
+.DS_Store
+*.log

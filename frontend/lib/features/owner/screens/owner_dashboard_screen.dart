@@ -12,7 +12,6 @@ import '../../../services/product_service.dart';
 import '../../../services/sale_service.dart';
 import '../../../widgets/subscription_banner.dart';
 import '../../notifications/screens/notifications_screen.dart';
-import '../../sales_pos/screens/new_sale_tab.dart';
 import '../../sales_pos/screens/sales_history_tab.dart';
 import '../../settings/screens/settings_screen.dart';
 import 'analytics_tab.dart';
@@ -20,11 +19,13 @@ import 'customers_tab.dart';
 import 'expenses_tab.dart';
 import 'owner_production_workspace.dart';
 
-/// 6 top-level tabs, each reachable directly (no nested workspace tab bar to
-/// dig through first): Overview, New Sale, Sales, Customers, Production,
-/// Expenses. Staff onboarding lives entirely in Settings now -- a single
-/// place for both salespeople and production staff, rather than duplicated
-/// across whichever workspace happened to own that role.
+/// 5 top-level tabs, each reachable directly (no nested workspace tab bar to
+/// dig through first): Overview, Sales, Customers, Production, Expenses.
+/// Owners review and manage rather than ring up sales themselves -- billing
+/// is the Salesperson workspace's job -- so there's no New Sale tab here.
+/// Staff onboarding lives entirely in Settings now -- a single place for
+/// both salespeople and production staff, rather than duplicated across
+/// whichever workspace happened to own that role.
 class OwnerDashboardScreen extends ConsumerStatefulWidget {
   const OwnerDashboardScreen({super.key});
 
@@ -39,7 +40,7 @@ class _OwnerDashboardScreenState extends ConsumerState<OwnerDashboardScreen> wit
   @override
   void initState() {
     super.initState();
-    _tabController = TabController(length: 6, vsync: this);
+    _tabController = TabController(length: 5, vsync: this);
     // Tab contents can go stale while sitting mounted-but-hidden (TabBarView
     // never disposes built pages) -- refetch on landing back.
     _tabController.addListener(() {
@@ -50,19 +51,16 @@ class _OwnerDashboardScreenState extends ConsumerState<OwnerDashboardScreen> wit
           ref.invalidate(bakeryAnalyticsProvider);
           break;
         case 1:
-          ref.invalidate(productsProvider);
-          break;
-        case 2:
           ref.invalidate(salesProvider);
           break;
-        case 3:
+        case 2:
           ref.invalidate(customersProvider);
           break;
-        case 4:
+        case 3:
           ref.invalidate(productsProvider);
           ref.invalidate(categoriesProvider);
           break;
-        case 5:
+        case 4:
           ref.invalidate(expensesProvider);
           break;
       }
@@ -119,7 +117,6 @@ class _OwnerDashboardScreenState extends ConsumerState<OwnerDashboardScreen> wit
           tabAlignment: TabAlignment.start,
           tabs: [
             Tab(text: l10n.overview, icon: const Icon(Icons.dashboard_outlined)),
-            Tab(text: l10n.newSale, icon: const Icon(Icons.point_of_sale_outlined)),
             Tab(text: l10n.sales, icon: const Icon(Icons.receipt_long_outlined)),
             Tab(text: l10n.customers, icon: const Icon(Icons.people_outline)),
             Tab(text: l10n.production, icon: const Icon(Icons.inventory_2_outlined)),
@@ -135,7 +132,6 @@ class _OwnerDashboardScreenState extends ConsumerState<OwnerDashboardScreen> wit
               controller: _tabController,
               children: const [
                 AnalyticsTab(),
-                NewSaleTab(),
                 SalesHistoryTab(),
                 CustomersTab(),
                 OwnerProductionWorkspace(),

@@ -3,11 +3,16 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../services/auth_controller.dart';
 import '../../../services/customer_service.dart';
+import '../../../services/expense_service.dart';
 import '../../../services/notification_service.dart';
+import '../../../services/product_service.dart';
 import '../../../services/sale_service.dart';
+import '../../../widgets/stock_overview_tab.dart';
 import '../../../widgets/subscription_banner.dart';
 import '../../notifications/screens/notifications_screen.dart';
 import '../../owner/screens/customers_tab.dart';
+import '../../owner/screens/expenses_tab.dart';
+import '../../production/screens/products_tab.dart';
 import '../../settings/screens/settings_screen.dart';
 import 'new_sale_tab.dart';
 import 'sales_history_tab.dart';
@@ -26,16 +31,23 @@ class _SalesDashboardScreenState extends ConsumerState<SalesDashboardScreen> wit
   @override
   void initState() {
     super.initState();
-    _tabController = TabController(length: 3, vsync: this);
+    _tabController = TabController(length: 6, vsync: this);
     _tabController.addListener(() {
       if (_tabController.index == _lastTabIndex) return;
       setState(() => _lastTabIndex = _tabController.index);
       switch (_lastTabIndex) {
-        case 1:
+        case 0:
+        case 2:
+          ref.invalidate(productsProvider);
+          break;
+        case 3:
           ref.invalidate(customersProvider);
           break;
-        case 2:
+        case 4:
           ref.invalidate(salesProvider);
+          break;
+        case 5:
+          ref.invalidate(expensesProvider);
           break;
       }
     });
@@ -76,7 +88,7 @@ class _SalesDashboardScreenState extends ConsumerState<SalesDashboardScreen> wit
           IconButton(
             tooltip: 'Settings',
             icon: const Icon(Icons.settings_outlined),
-            onPressed: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const SettingsScreen())),
+            onPressed: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const SettingsScreen(showBulkUpload: true))),
           ),
           IconButton(
             tooltip: 'Log out',
@@ -86,10 +98,15 @@ class _SalesDashboardScreenState extends ConsumerState<SalesDashboardScreen> wit
         ],
         bottom: TabBar(
           controller: _tabController,
+          isScrollable: true,
+          tabAlignment: TabAlignment.start,
           tabs: const [
+            Tab(text: 'Overview', icon: Icon(Icons.dashboard_outlined)),
             Tab(text: 'New Sale', icon: Icon(Icons.storefront_outlined)),
+            Tab(text: 'Products', icon: Icon(Icons.inventory_2_outlined)),
             Tab(text: 'Customers', icon: Icon(Icons.people_outline)),
             Tab(text: 'History', icon: Icon(Icons.history)),
+            Tab(text: 'Expenses', icon: Icon(Icons.payments_outlined)),
           ],
         ),
       ),
@@ -100,9 +117,12 @@ class _SalesDashboardScreenState extends ConsumerState<SalesDashboardScreen> wit
             child: TabBarView(
               controller: _tabController,
               children: const [
+                StockOverviewTab(),
                 NewSaleTab(),
+                ProductsTab(manageable: true, allowBulkUpload: false),
                 CustomersTab(),
                 SalesHistoryTab(),
+                ExpensesTab(),
               ],
             ),
           ),

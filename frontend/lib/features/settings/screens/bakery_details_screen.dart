@@ -137,7 +137,8 @@ class _BakeryDetailsScreenState extends ConsumerState<BakeryDetailsScreen> {
                         decoration: InputDecoration(
                           labelText: l10n.upiId,
                           hintText: 'yourbakery@okhdfcbank',
-                          helperText: l10n.bakeryDetailsDesc,
+                          helperText: 'Used to generate the QR code shown at checkout',
+                          helperMaxLines: 2,
                         ),
                         onChanged: (_) => setState(() => _upiFormatOk = null),
                         validator: (v) {

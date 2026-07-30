@@ -51,4 +51,28 @@ class SaleService {
       return Sale.fromJson(response.data as Map<String, dynamic>);
     });
   }
+
+  /// Header-only edit -- discount, tax, payment method, amount paid. Line
+  /// items can't be changed after the fact; void and re-ring the bill for that.
+  Future<Sale> updateSale(
+    String id, {
+    double? discount,
+    double? tax,
+    PaymentMethod? paymentMethod,
+    double? amountPaid,
+  }) {
+    return apiGuard(() async {
+      final response = await _dio.patch('/sales/$id', data: {
+        if (discount != null) 'discount': discount,
+        if (tax != null) 'tax': tax,
+        if (paymentMethod != null) 'paymentMethod': paymentMethod.toJsonValue(),
+        if (amountPaid != null) 'amountPaid': amountPaid,
+      });
+      return Sale.fromJson(response.data as Map<String, dynamic>);
+    });
+  }
+
+  Future<void> deleteSale(String id) {
+    return apiGuard(() => _dio.delete('/sales/$id'));
+  }
 }

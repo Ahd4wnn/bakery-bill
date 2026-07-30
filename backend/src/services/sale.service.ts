@@ -137,4 +137,68 @@ export async function createSaleInTransaction(input: CreateSaleInput) {
   return result;
 }
 
+export interface UpdateSaleInput {
+  discount?: number;
+  tax?: number;
+  paymentMethod?: PaymentMethod;
+  amountPaid?: number;
+}
+
+/** Header-only edit -- discount/tax/payment/amount paid, never line items.
+ * Changing quantities after the fact would mean re-validating stock and
+ * re-running FEFO consumption, which is a much bigger (and riskier)
+ * feature than "fix a typo in the payment details" -- to actually change
+ * what was sold, void this bill and ring up a new one. */
+export async function updateSaleHeader(saleId: string, bakeryId: string, input: UpdateSaleInput) {
+  const existing = await prisma.sale.findFirst({ where: { id: saleId, bakeryId } });
+  if (!existing) throw new SaleError("Sale not found", 404);
+
+  const discount = input.discount !== undefined ? new Prisma.Decimal(input.discount) : existing.discount;
+  const tax = input.tax !== undefined ? new Prisma.Decimal(input.tax) : existing.tax;
+  const totalAmount = existing.subtotal.sub(discount).add(tax);
+
+  return prisma.sale.update({
+    where: { id: saleId },
+    data: {
+      discount,
+      tax,
+      totalAmount,
+      ...(input.paymentMethod !== undefined ? { paymentMethod: input.paymentMethod } : {}),
+      ...(input.amountPaid !== undefined ? { amountPaid: input.amountPaid } : {}),
+    },
+    include: SALE_INCLUDE,
+  });
+}
+
+/** Deletes a sale and restores the stock it consumed. Each `SaleItem` only
+ * records the *first* batch FEFO touched (see `consumeFefo` above) -- if a
+ * sale's quantity spanned multiple batches, this restores the full quantity
+ * to that recorded batch rather than splitting it back exactly the way it
+ * was originally drawn. `Product.currentStock` (the number actually checked
+ * before a sale is allowed) is always restored exactly. */
+export async function deleteSaleAndRestoreStock(saleId: string, bakeryId: string) {
+  const sale = await prisma.sale.findFirst({
+    where: { id: saleId, bakeryId },
+    include: { items: true },
+  });
+  if (!sale) throw new SaleError("Sale not found", 404);
+
+  await prisma.$transaction(async (tx) => {
+    for (const item of sale.items) {
+      await tx.product.update({
+        where: { id: item.productId },
+        data: { currentStock: { increment: item.quantity } },
+      });
+      if (item.batchId) {
+        await tx.stockBatch.update({
+          where: { id: item.batchId },
+          data: { remainingQty: { increment: item.quantity } },
+        });
+      }
+    }
+    await tx.saleItem.deleteMany({ where: { saleId } });
+    await tx.sale.delete({ where: { id: saleId } });
+  });
+}
+
 export { SALE_INCLUDE };

@@ -259,8 +259,12 @@ class _SalesTrendCard extends StatelessWidget {
                               getTitlesWidget: (value, meta) {
                                 final i = value.toInt();
                                 if (i < 0 || i >= points.length) return const SizedBox.shrink();
-                                // Thin out labels so 14 days don't collide.
-                                if (i % 3 != 0 && i != points.length - 1) return const SizedBox.shrink();
+                                // Thin out labels so 14 days don't collide -- the interval-based
+                                // label backs off near the end so it doesn't sit next to the
+                                // always-shown last label.
+                                final isLast = i == points.length - 1;
+                                final showByInterval = i % 3 == 0 && i < points.length - 2;
+                                if (!isLast && !showByInterval) return const SizedBox.shrink();
                                 return Padding(
                                   padding: const EdgeInsets.only(top: 6),
                                   child: Text(

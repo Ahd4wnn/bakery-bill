@@ -8,7 +8,6 @@ import '../../../services/product_service.dart';
 import '../../../widgets/bounded_content.dart';
 import '../../../widgets/offline_banner.dart';
 import '../../../widgets/voice_search_button.dart';
-import '../widgets/production_insights.dart';
 import 'bulk_upload_screen.dart';
 import 'product_detail_screen.dart';
 import 'product_form_screen.dart';
@@ -23,13 +22,16 @@ final _mergedProductsProvider = FutureProvider.autoDispose.family<List<Product>,
   return [...pendingProducts, ...serverProducts];
 });
 
-/// Shown on both the Production Unit dashboard (full management) and the
-/// Owner dashboard (manageable: true) -- some bakery owners run solo without
-/// separate production staff, so Owners need the same full CRUD here too.
+/// Shown on the Production Unit, Owner, and Sales dashboards (manageable:
+/// true) -- some bakery owners run solo without separate production staff,
+/// and salespeople need to be able to add a not-yet-catalogued item mid-sale
+/// too. [allowBulkUpload] is off for the Sales workspace -- CSV/Excel catalog
+/// import is a Production/Owner responsibility, not a per-counter one.
 class ProductsTab extends ConsumerStatefulWidget {
-  const ProductsTab({super.key, this.manageable = true});
+  const ProductsTab({super.key, this.manageable = true, this.allowBulkUpload = true});
 
   final bool manageable;
+  final bool allowBulkUpload;
 
   @override
   ConsumerState<ProductsTab> createState() => _ProductsTabState();
@@ -122,20 +124,22 @@ class _ProductsTabState extends ConsumerState<ProductsTab> {
                           label: Text(l10n.quickAdd),
                         ),
                       ),
-                      const SizedBox(width: 8),
-                      Expanded(
-                        child: OutlinedButton.icon(
-                          onPressed: () async {
-                            final uploaded = await Navigator.push<bool>(
-                              context,
-                              MaterialPageRoute(builder: (_) => const BulkUploadScreen()),
-                            );
-                            if (uploaded == true) ref.invalidate(productsProvider);
-                          },
-                          icon: const Icon(Icons.upload_file_outlined),
-                          label: Text(l10n.bulkUpload),
+                      if (widget.allowBulkUpload) ...[
+                        const SizedBox(width: 8),
+                        Expanded(
+                          child: OutlinedButton.icon(
+                            onPressed: () async {
+                              final uploaded = await Navigator.push<bool>(
+                                context,
+                                MaterialPageRoute(builder: (_) => const BulkUploadScreen()),
+                              );
+                              if (uploaded == true) ref.invalidate(productsProvider);
+                            },
+                            icon: const Icon(Icons.upload_file_outlined),
+                            label: Text(l10n.bulkUpload),
+                          ),
                         ),
-                      ),
+                      ],
                     ],
                   ),
                 ),
@@ -152,30 +156,16 @@ class _ProductsTabState extends ConsumerState<ProductsTab> {
                             // fixed at 2 wasted most of the screen on wider
                             // devices.
                             final columns = (constraints.maxWidth / 200).floor().clamp(1, 4);
-                            return CustomScrollView(
-                              slivers: [
-                                SliverToBoxAdapter(
-                                  child: Padding(
-                                    padding: const EdgeInsets.only(top: 4),
-                                    child: ProductionInsights(products: products),
-                                  ),
-                                ),
-                                SliverPadding(
-                                  padding: const EdgeInsets.fromLTRB(16, 0, 16, 96),
-                                  sliver: SliverGrid(
-                                    gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
-                                      crossAxisCount: columns,
-                                      crossAxisSpacing: 12,
-                                      mainAxisSpacing: 12,
-                                      childAspectRatio: 0.85,
-                                    ),
-                                    delegate: SliverChildBuilderDelegate(
-                                      (context, index) => _ProductCard(product: products[index]),
-                                      childCount: products.length,
-                                    ),
-                                  ),
-                                ),
-                              ],
+                            return GridView.builder(
+                              padding: const EdgeInsets.fromLTRB(16, 4, 16, 96),
+                              gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
+                                crossAxisCount: columns,
+                                crossAxisSpacing: 12,
+                                mainAxisSpacing: 12,
+                                childAspectRatio: 0.85,
+                              ),
+                              itemCount: products.length,
+                              itemBuilder: (context, index) => _ProductCard(product: products[index]),
                             );
                           },
                         ),

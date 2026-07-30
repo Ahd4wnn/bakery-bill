@@ -130,7 +130,9 @@ class _SalesTrendCard extends StatelessWidget {
                               getTitlesWidget: (value, meta) {
                                 final i = value.toInt();
                                 if (i < 0 || i >= points.length) return const SizedBox.shrink();
-                                if (i % 3 != 0 && i != points.length - 1) return const SizedBox.shrink();
+                                final isLast = i == points.length - 1;
+                                final showByInterval = i % 3 == 0 && i < points.length - 2;
+                                if (!isLast && !showByInterval) return const SizedBox.shrink();
                                 return Padding(
                                   padding: const EdgeInsets.only(top: 6),
                                   child: Text(
@@ -428,24 +430,32 @@ class _StatGrid extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final cards = [
-      _StatCardData(label: 'Products', value: '${_i('totalProducts')}', subtitle: '${_i('totalCategories')} categories', icon: Icons.inventory_2_outlined),
-      _StatCardData(label: 'Units in stock', value: '${_i('unitsInStock')}', icon: Icons.warehouse_outlined),
-      _StatCardData(label: 'Out of stock', value: '${_i('outOfStock')}', icon: Icons.remove_shopping_cart_outlined),
-      _StatCardData(label: 'Running low', value: '${_i('runningLow')}', icon: Icons.warning_amber_outlined),
+      _StatCardData(
+        label: 'Products',
+        value: '${_i('totalProducts')}',
+        subtitle: '${_i('totalCategories')} categories',
+        icon: Icons.inventory_2_outlined,
+        color: ChartColors.blue,
+      ),
+      _StatCardData(label: 'Units in stock', value: '${_i('unitsInStock')}', icon: Icons.warehouse_outlined, color: ChartColors.aqua),
+      _StatCardData(label: 'Out of stock', value: '${_i('outOfStock')}', icon: Icons.remove_shopping_cart_outlined, color: ChartColors.statusCritical),
+      _StatCardData(label: 'Running low', value: '${_i('runningLow')}', icon: Icons.warning_amber_outlined, color: ChartColors.statusWarning),
       _StatCardData(
         label: 'Sales today',
         value: '₹${_d('salesTodayAmount').toStringAsFixed(2)}',
         subtitle: '${_i('salesTodayCount')} bill(s)',
         icon: Icons.point_of_sale,
+        color: ChartColors.green,
       ),
       _StatCardData(
         label: 'Sales (7 days)',
         value: '₹${_d('sales7DaysAmount').toStringAsFixed(2)}',
         subtitle: '${_i('sales7DaysCount')} bill(s)',
         icon: Icons.trending_up,
+        color: ChartColors.orange,
       ),
-      _StatCardData(label: 'Cash collected', value: '₹${_d('cashCollected').toStringAsFixed(2)}', icon: Icons.payments_outlined),
-      _StatCardData(label: 'UPI collected', value: '₹${_d('upiCollected').toStringAsFixed(2)}', icon: Icons.qr_code),
+      _StatCardData(label: 'Cash collected', value: '₹${_d('cashCollected').toStringAsFixed(2)}', icon: Icons.payments_outlined, color: ChartColors.yellow),
+      _StatCardData(label: 'UPI collected', value: '₹${_d('upiCollected').toStringAsFixed(2)}', icon: Icons.qr_code, color: ChartColors.magenta),
     ];
 
     return LayoutBuilder(
@@ -469,11 +479,12 @@ class _StatGrid extends StatelessWidget {
 }
 
 class _StatCardData {
-  const _StatCardData({required this.label, required this.value, required this.icon, this.subtitle});
+  const _StatCardData({required this.label, required this.value, required this.icon, required this.color, this.subtitle});
   final String label;
   final String value;
   final String? subtitle;
   final IconData icon;
+  final Color color;
 }
 
 class _StatCard extends StatelessWidget {
@@ -490,7 +501,14 @@ class _StatCard extends StatelessWidget {
           crossAxisAlignment: CrossAxisAlignment.start,
           mainAxisAlignment: MainAxisAlignment.spaceBetween,
           children: [
-            Icon(data.icon, color: colorScheme.primary),
+            Container(
+              padding: const EdgeInsets.all(8),
+              decoration: BoxDecoration(
+                color: data.color.withValues(alpha: 0.16),
+                borderRadius: BorderRadius.circular(10),
+              ),
+              child: Icon(data.icon, color: data.color, size: 20),
+            ),
             Text(data.value, style: Theme.of(context).textTheme.headlineSmall?.copyWith(fontWeight: FontWeight.bold), maxLines: 1, overflow: TextOverflow.ellipsis),
             Text(data.label, style: Theme.of(context).textTheme.bodyMedium),
             if (data.subtitle != null)

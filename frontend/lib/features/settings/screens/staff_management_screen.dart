@@ -14,9 +14,14 @@ import '../../../widgets/confirm_dialog.dart';
 /// no role picker to get wrong. Without it (the unified Settings entry),
 /// both roles are managed together with a picker, as before.
 class StaffManagementScreen extends ConsumerWidget {
-  const StaffManagementScreen({super.key, this.roleFilter});
+  const StaffManagementScreen({super.key, this.roleFilter, this.embedded = false});
 
   final AppRole? roleFilter;
+
+  /// True only when a parent workspace's TabBarView already supplies its own
+  /// Scaffold/AppBar -- [roleFilter] alone no longer implies this, since
+  /// Settings now also opens role-filtered views as their own full screen.
+  final bool embedded;
 
   String _roleLabel(AppLocalizations l10n, AppRole role) => role == AppRole.salesperson ? l10n.salesperson : l10n.productionStaff;
 
@@ -109,7 +114,6 @@ class StaffManagementScreen extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final l10n = AppLocalizations.of(context)!;
     final staffAsync = ref.watch(staffProvider);
-    final embedded = roleFilter != null;
 
     Widget body = staffAsync.when(
       loading: () => const Center(child: CircularProgressIndicator()),
@@ -162,7 +166,7 @@ class StaffManagementScreen extends ConsumerWidget {
     }
 
     return Scaffold(
-      appBar: AppBar(title: Text(l10n.staffManagement)),
+      appBar: AppBar(title: Text(roleFilter != null ? _roleLabel(l10n, roleFilter!) : l10n.staffManagement)),
       body: body,
       floatingActionButton: fab,
     );

@@ -74,4 +74,26 @@ class CustomerService {
     final response = await _dio.get('/customers/$id');
     return response.data as Map<String, dynamic>;
   }
+
+  Future<Customer> updateCustomer(String id, {String? name, String? phone, String? email, String? address}) {
+    return apiGuard(() async {
+      final response = await _dio.patch('/customers/$id', data: {
+        // An empty string for phone/email fails the backend's format
+        // validators (there's no "clear this field" semantics here yet) --
+        // omit rather than send blank, matching how createCustomer already
+        // guards these same fields.
+        if (name != null && name.isNotEmpty) 'name': name,
+        if (phone != null && phone.isNotEmpty) 'phone': phone,
+        if (email != null && email.isNotEmpty) 'email': email,
+        if (address != null && address.isNotEmpty) 'address': address,
+      });
+      return Customer.fromJson(response.data as Map<String, dynamic>);
+    });
+  }
+
+  /// Detaches (doesn't delete) their past sales -- see the backend's
+  /// `deleteCustomer` doc comment.
+  Future<void> deleteCustomer(String id) {
+    return apiGuard(() => _dio.delete('/customers/$id'));
+  }
 }

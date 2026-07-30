@@ -79,6 +79,7 @@ class Sale {
     required this.amountPaid,
     required this.createdAt,
     required this.items,
+    this.customerId,
     this.customerName,
     required this.salespersonName,
     this.bakeryName,
@@ -97,6 +98,7 @@ class Sale {
   final double amountPaid;
   final DateTime createdAt;
   final List<SaleItem> items;
+  final String? customerId;
   final String? customerName;
   final String salespersonName;
   final String? bakeryName;
@@ -118,6 +120,7 @@ class Sale {
       amountPaid: double.parse(json['amountPaid'].toString()),
       createdAt: DateTime.parse(json['createdAt'] as String),
       items: (json['items'] as List).map((e) => SaleItem.fromJson(e as Map<String, dynamic>)).toList(),
+      customerId: (json['customer'] as Map<String, dynamic>?)?['id'] as String?,
       customerName: (json['customer'] as Map<String, dynamic>?)?['name'] as String?,
       salespersonName: (json['salesperson'] as Map<String, dynamic>)['name'] as String,
       bakeryName: (json['bakery'] as Map<String, dynamic>?)?['name'] as String?,

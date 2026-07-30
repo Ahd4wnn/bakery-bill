@@ -6,7 +6,8 @@ import { listExpenses, createExpense, deleteExpense } from "../controllers/expen
 
 export const expenseRouter = Router();
 
-expenseRouter.use(requireAuth, requireRole(Role.ADMIN, Role.OWNER));
+// Salespeople track their own expenses too now, alongside Owner/Admin.
+expenseRouter.use(requireAuth, requireRole(Role.ADMIN, Role.OWNER, Role.SALESPERSON));
 
 expenseRouter.get("/", asyncHandler(listExpenses));
 expenseRouter.post("/", blockIfSubscriptionLocked, asyncHandler(createExpense));

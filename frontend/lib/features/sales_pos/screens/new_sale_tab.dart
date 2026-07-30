@@ -185,7 +185,9 @@ class _NewSaleTabState extends ConsumerState<NewSaleTab> {
                                   Text(product.name, style: Theme.of(context).textTheme.titleLarge?.copyWith(fontWeight: FontWeight.w600)),
                                   Text(
                                     '₹${product.unitPrice.toStringAsFixed(2)} / ${product.unit} · ${outOfStock ? 'Out of stock' : '${product.currentStock} in stock'}',
-                                    style: Theme.of(context).textTheme.bodyLarge,
+                                    style: Theme.of(context).textTheme.bodyMedium,
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
                                   ),
                                 ],
                               ),

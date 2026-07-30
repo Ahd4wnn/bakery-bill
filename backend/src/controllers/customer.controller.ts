@@ -90,3 +90,19 @@ export async function updateCustomer(req: Request, res: Response) {
   const updated = await prisma.customer.update({ where: { id: customer.id }, data: parsed.data });
   res.json(updated);
 }
+
+/** Owner/Admin-only -- gated by requireRole in the router. Their past sales
+ * aren't deleted, just detached (Sale.customerId -> SetNull), so billing
+ * history and revenue totals stay intact. */
+export async function deleteCustomer(req: Request, res: Response) {
+  const bakeryId = resolveBakeryId(req);
+  const customer = await prisma.customer.findFirst({
+    where: { id: req.params.id, bakeryId: bakeryId ?? undefined },
+  });
+  if (!customer) {
+    res.status(404).json({ error: "Customer not found" });
+    return;
+  }
+  await prisma.customer.delete({ where: { id: customer.id } });
+  res.status(204).send();
+}

@@ -18,3 +18,7 @@ frontend/.packages
 # OS / editor
 .DS_Store
 *.log
+.artifacts/
+.idea/
+.claude/
+

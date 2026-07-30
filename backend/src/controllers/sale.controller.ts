@@ -2,7 +2,7 @@ import { Request, Response } from "express";
 import { z } from "zod";
 import { PaymentMethod, Role } from "@prisma/client";
 import { prisma } from "../config/prisma";
-import { createSaleInTransaction, SaleError, SALE_INCLUDE } from "../services/sale.service";
+import { createSaleInTransaction, updateSaleHeader, deleteSaleAndRestoreStock, SaleError, SALE_INCLUDE } from "../services/sale.service";
 
 function resolveBakeryId(req: Request): string | null {
   if (req.user!.role === Role.ADMIN) return (req.query.bakeryId as string) ?? null;
@@ -68,4 +68,56 @@ export async function getSale(req: Request, res: Response) {
     return;
   }
   res.json(sale);
+}
+
+const updateSaleSchema = z.object({
+  discount: z.coerce.number().nonnegative().optional(),
+  tax: z.coerce.number().nonnegative().optional(),
+  paymentMethod: z.nativeEnum(PaymentMethod).optional(),
+  amountPaid: z.coerce.number().nonnegative().optional(),
+});
+
+/** Owner-only, header fields only (see `updateSaleHeader`'s doc comment) --
+ * gated by requireRole in the router. */
+export async function updateSale(req: Request, res: Response) {
+  const parsed = updateSaleSchema.safeParse(req.body);
+  if (!parsed.success) {
+    res.status(400).json({ error: parsed.error.flatten() });
+    return;
+  }
+  const bakeryId = req.user!.bakeryId;
+  if (!bakeryId) {
+    res.status(400).json({ error: "No bakery associated with this account" });
+    return;
+  }
+  try {
+    const sale = await updateSaleHeader(req.params.id, bakeryId, parsed.data);
+    res.json(sale);
+  } catch (err) {
+    if (err instanceof SaleError) {
+      res.status(err.status).json({ error: err.message });
+      return;
+    }
+    throw err;
+  }
+}
+
+/** Owner-only -- gated by requireRole in the router. Restores the stock the
+ * sale consumed (see `deleteSaleAndRestoreStock`'s doc comment). */
+export async function deleteSale(req: Request, res: Response) {
+  const bakeryId = req.user!.bakeryId;
+  if (!bakeryId) {
+    res.status(400).json({ error: "No bakery associated with this account" });
+    return;
+  }
+  try {
+    await deleteSaleAndRestoreStock(req.params.id, bakeryId);
+    res.status(204).send();
+  } catch (err) {
+    if (err instanceof SaleError) {
+      res.status(err.status).json({ error: err.message });
+      return;
+    }
+    throw err;
+  }
 }

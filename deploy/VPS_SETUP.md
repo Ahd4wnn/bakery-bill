@@ -37,64 +37,72 @@ node -v && npm -v
 
 ```bash
 sudo useradd --system --create-home --home-dir /opt/bakery-billing --shell /usr/sbin/nologin bakery
-sudo mkdir -p /opt/bakery-billing
-sudo chown bakery:bakery /opt/bakery-billing
 ```
+
+`useradd --create-home` already creates `/opt/bakery-billing` owned by
+`bakery`, so no extra `mkdir`/`chown` is needed.
 
 ## 3. Clone the repo
 
 ```bash
-sudo -u bakery git clone https://github.com/<your-user>/<your-repo>.git /opt/bakery-billing/src
+sudo -H -u bakery git clone https://github.com/Ahd4wnn/bakery-bill.git /opt/bakery-billing/src
 sudo ln -sfn /opt/bakery-billing/src/backend /opt/bakery-billing/backend
 ```
 
-(The symlink keeps the systemd unit's `WorkingDirectory` stable across
-re-clones. If you prefer, clone directly to `/opt/bakery-billing/backend`'s
-parent and skip the symlink.)
+The symlink keeps the systemd unit's `WorkingDirectory` stable across
+re-clones.
 
-## 4. Create the database — additive only
+## 4. Create the database and write .env — one block, no manual editing
 
-This adds a new role and DB inside the **existing** cluster. It does not alter
-any existing role, database, or `postgresql.conf`.
+Additive only: a new role and DB inside the **existing** cluster. Nothing
+alters an existing role, database, or `postgresql.conf`.
+
+Run this as a single paste so the generated password carries from the
+`CREATE ROLE` into the `.env` — if you split it across sessions the shell
+variable is lost and the two will not match.
 
 ```bash
-# Generate and SAVE this password — you'll paste it into .env in step 5.
-DB_PASS=$(openssl rand -base64 24)
-echo "DB password: $DB_PASS"
+# Hex, not base64: +, / and = are reserved characters in a DATABASE_URL URI
+# and would corrupt the connection string.
+DB_PASS=$(openssl rand -hex 24)
+JWT_A=$(openssl rand -hex 32)
+JWT_R=$(openssl rand -hex 32)
+ADMIN_PASS=$(openssl rand -hex 12)
 
 sudo -u postgres psql -c "CREATE ROLE bakery_user LOGIN PASSWORD '$DB_PASS';"
 sudo -u postgres psql -c "CREATE DATABASE bakery_billing OWNER bakery_user;"
 
-# Verify the existing databases are all still there and untouched:
-sudo -u postgres psql -c "\l"
-```
-
-## 5. Write the environment file
-
-```bash
-sudo -u bakery tee /opt/bakery-billing/backend/.env >/dev/null <<'EOF'
+sudo tee /opt/bakery-billing/backend/.env >/dev/null <<EOF
 PORT=4100
 HOST=127.0.0.1
-DATABASE_URL="postgresql://bakery_user:PASTE_DB_PASSWORD_HERE@127.0.0.1:5432/bakery_billing?schema=public"
-JWT_ACCESS_SECRET="PASTE_SECRET_1"
-JWT_REFRESH_SECRET="PASTE_SECRET_2"
+DATABASE_URL="postgresql://bakery_user:${DB_PASS}@127.0.0.1:5432/bakery_billing?schema=public"
+JWT_ACCESS_SECRET="${JWT_A}"
+JWT_REFRESH_SECRET="${JWT_R}"
 JWT_ACCESS_EXPIRES_IN=15m
 JWT_REFRESH_EXPIRES_IN=30d
 ADMIN_SEED_NAME="Main Admin"
 ADMIN_SEED_EMAIL="admin@bakery.in"
-ADMIN_SEED_PASSWORD="PASTE_A_STRONG_ADMIN_PASSWORD"
+ADMIN_SEED_PASSWORD="${ADMIN_PASS}"
 UPLOADS_DIR=/opt/bakery-billing/backend/uploads
 EOF
 
+sudo chown bakery:bakery /opt/bakery-billing/backend/.env
 sudo chmod 600 /opt/bakery-billing/backend/.env
 
-# Generate the two JWT secrets and the admin password, then paste them in:
-openssl rand -hex 32     # -> JWT_ACCESS_SECRET
-openssl rand -hex 32     # -> JWT_REFRESH_SECRET  (must differ from the above)
-openssl rand -base64 18  # -> ADMIN_SEED_PASSWORD
+echo "=========================================="
+echo "  SAVE THIS — admin login for the app:"
+echo "  email:    admin@bakery.in"
+echo "  password: $ADMIN_PASS"
+echo "=========================================="
 
-sudo -u bakery nano /opt/bakery-billing/backend/.env
+# Confirm the existing databases are all still there and untouched:
+sudo -u postgres psql -c "\l"
 ```
+
+Note the heredoc terminator is unquoted (`<<EOF`, not `<<'EOF'`) — that's
+deliberate, it's what lets the shell expand the generated secrets. The
+password is written straight to a 600-root-then-bakery-owned file and never
+goes through your clipboard.
 
 `GEMINI_API_KEY` (in-app AI help chat) and `GOOGLE_CLIENT_ID` ("Continue with
 Google") are optional — leave them out and those two features return a clear
@@ -103,12 +111,14 @@ Google") are optional — leave them out and those two features return a clear
 ## 6. Build and start the backend
 
 ```bash
+# -H sets HOME to /opt/bakery-billing; without it npm tries to write its
+# cache to /root/.npm and fails on permissions.
 cd /opt/bakery-billing/backend
 sudo -u bakery mkdir -p uploads/products
-sudo -u bakery npm ci
-sudo -u bakery npx prisma generate
-sudo -u bakery npx prisma migrate deploy      # creates the schema in bakery_billing only
-sudo -u bakery npm run build
+sudo -H -u bakery npm ci
+sudo -H -u bakery npx prisma generate
+sudo -H -u bakery npx prisma migrate deploy   # creates the schema in bakery_billing only
+sudo -H -u bakery npm run build
 
 sudo cp /opt/bakery-billing/src/deploy/bakery-backend.service /etc/systemd/system/
 sudo systemctl daemon-reload
@@ -158,11 +168,11 @@ owner from the app's register screen (30-day trial).
 ## Updating after a code change
 
 ```bash
-cd /opt/bakery-billing/src && sudo -u bakery git pull
+cd /opt/bakery-billing/src && sudo -H -u bakery git pull
 cd backend
-sudo -u bakery npm ci
-sudo -u bakery npx prisma migrate deploy
-sudo -u bakery npm run build
+sudo -H -u bakery npm ci
+sudo -H -u bakery npx prisma migrate deploy
+sudo -H -u bakery npm run build
 sudo systemctl restart bakery-backend
 ```
 

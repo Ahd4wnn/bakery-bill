@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../../core/network/api_client.dart';
 import '../../../core/offline/offline_repository.dart';
 import '../../../l10n/app_localizations.dart';
 import '../../../models/product.dart';
@@ -215,7 +216,7 @@ class _ProductCard extends StatelessWidget {
               child: Container(
                 color: theme.colorScheme.surfaceContainerHighest,
                 child: product.imageUrl != null
-                    ? Image.network(product.imageUrl!, fit: BoxFit.cover, errorBuilder: (_, __, ___) => const Icon(Icons.bakery_dining, size: 40))
+                    ? Image.network(resolveApiUrl(product.imageUrl!), fit: BoxFit.cover, errorBuilder: (_, __, ___) => const Icon(Icons.bakery_dining, size: 40))
                     : const Center(child: Icon(Icons.bakery_dining, size: 40)),
               ),
             ),

@@ -9,6 +9,23 @@ const _apiBaseUrl = String.fromEnvironment(
   defaultValue: 'http://localhost:4000',
 );
 
+/// Turns a server-relative asset path into an absolute URL.
+///
+/// The API returns image paths relative to its own origin (e.g.
+/// `/uploads/products/<uuid>.png`). Dio resolves those against `baseUrl`
+/// automatically, but `Image.network` does not — it needs a full URL — so
+/// anything rendering an uploaded image must go through this. Already-absolute
+/// URLs are passed through untouched.
+String resolveApiUrl(String pathOrUrl) {
+  if (pathOrUrl.startsWith('http://') || pathOrUrl.startsWith('https://')) {
+    return pathOrUrl;
+  }
+  final base = _apiBaseUrl.endsWith('/')
+      ? _apiBaseUrl.substring(0, _apiBaseUrl.length - 1)
+      : _apiBaseUrl;
+  return pathOrUrl.startsWith('/') ? '$base$pathOrUrl' : '$base/$pathOrUrl';
+}
+
 const _secureStorage = FlutterSecureStorage();
 const _accessTokenKey = 'access_token';
 const _refreshTokenKey = 'refresh_token';

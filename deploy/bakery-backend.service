@@ -12,7 +12,9 @@ User=bakery
 Group=bakery
 WorkingDirectory=/var/www/bakery-billing/backend
 EnvironmentFile=/var/www/bakery-billing/backend/.env
-ExecStart=/usr/bin/node dist/server.js
+# dist/src/server.js, not dist/server.js — tsconfig's rootDir is "." and the
+# build compiles prisma/ alongside src/, so tsc preserves the directory tree.
+ExecStart=/usr/bin/node dist/src/server.js
 Restart=on-failure
 RestartSec=5
 

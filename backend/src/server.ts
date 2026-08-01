@@ -5,9 +5,9 @@ import { seedAdmin } from "../prisma/seed";
 async function main() {
   await seedAdmin();
   const app = createApp();
-  app.listen(env.port, () => {
+  app.listen(env.port, env.host, () => {
     // eslint-disable-next-line no-console
-    console.log(`Backend listening on http://localhost:${env.port}`);
+    console.log(`Backend listening on http://${env.host}:${env.port}`);
   });
 }
 

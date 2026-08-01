@@ -1,15 +1,27 @@
 [Unit]
 Description=Bakery Billing System backend
-After=network.target postgresql.service
+# postgresql@16-main is the actual cluster unit on this host; the generic
+# postgresql.service is a oneshot wrapper that exits, so ordering against
+# both is what guarantees the DB is up before we start.
+After=network.target postgresql.service postgresql@16-main.service
+Wants=postgresql@16-main.service
 
 [Service]
 Type=simple
 User=bakery
+Group=bakery
 WorkingDirectory=/opt/bakery-billing/backend
 EnvironmentFile=/opt/bakery-billing/backend/.env
 ExecStart=/usr/bin/node dist/server.js
 Restart=on-failure
 RestartSec=5
+
+# Hardening — the service only ever needs to write to its own uploads dir.
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=full
+ProtectHome=true
+ReadWritePaths=/opt/bakery-billing/backend/uploads
 
 [Install]
 WantedBy=multi-user.target

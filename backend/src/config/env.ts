@@ -8,6 +8,11 @@ function required(name: string): string {
 
 export const env = {
   port: Number(process.env.PORT ?? 4000),
+  // Interface to bind. Defaults to all interfaces (required inside Docker,
+  // where the container's published port is what the host talks to); set
+  // HOST=127.0.0.1 on a bare-metal/systemd deploy so only the local nginx
+  // reverse proxy can reach the process and the port isn't public.
+  host: process.env.HOST ?? "0.0.0.0",
   databaseUrl: required("DATABASE_URL"),
   jwtAccessSecret: required("JWT_ACCESS_SECRET"),
   jwtRefreshSecret: required("JWT_REFRESH_SECRET"),

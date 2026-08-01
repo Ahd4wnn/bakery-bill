@@ -1,0 +1,202 @@
+# VPS deployment runbook — bakeryapi.dofida.in
+
+Target host: `srv1782496`. This deploy is designed to sit **alongside** the
+existing Plantbill stack without touching it:
+
+| Resource | Already in use (do not touch) | This project uses |
+| --- | --- | --- |
+| App port | 8000 (uvicorn/plantbill), 8001 (docker-proxy) | **4100**, bound to `127.0.0.1` only |
+| Postgres | cluster `16/main` on `127.0.0.1:5432`, DB(s) for plantbill | **same cluster**, new role `bakery_user` + new DB `bakery_billing` |
+| nginx | `admin.bmwholistics.in.conf`, `api.bmwholistics.in.conf`, `plantbill`, `tuff` | **new** file `bakeryapi.dofida.in.conf` |
+| systemd | `plantbill-backend.service` | **new** `bakery-backend.service` |
+
+Nothing below restarts postgres or the plantbill service. nginx is only ever
+`reload`ed (graceful, existing connections survive) — never restarted.
+
+---
+
+## 0. Prerequisite: DNS
+
+Before starting, add an **A record** for `bakeryapi.dofida.in` pointing at the
+VPS's public IP, and wait for it to resolve. Certbot in step 7 fails without it.
+
+```bash
+dig +short bakeryapi.dofida.in    # must print your VPS IP
+```
+
+## 1. Install Node 22 (skip if already present)
+
+```bash
+node -v    # if this prints v22.x, skip this step
+curl -fsSL https://deb.nodesource.com/setup_22.x | sudo -E bash -
+sudo apt-get install -y nodejs
+node -v && npm -v
+```
+
+## 2. Create the service user and app directory
+
+```bash
+sudo useradd --system --create-home --home-dir /opt/bakery-billing --shell /usr/sbin/nologin bakery
+sudo mkdir -p /opt/bakery-billing
+sudo chown bakery:bakery /opt/bakery-billing
+```
+
+## 3. Clone the repo
+
+```bash
+sudo -u bakery git clone https://github.com/<your-user>/<your-repo>.git /opt/bakery-billing/src
+sudo ln -sfn /opt/bakery-billing/src/backend /opt/bakery-billing/backend
+```
+
+(The symlink keeps the systemd unit's `WorkingDirectory` stable across
+re-clones. If you prefer, clone directly to `/opt/bakery-billing/backend`'s
+parent and skip the symlink.)
+
+## 4. Create the database — additive only
+
+This adds a new role and DB inside the **existing** cluster. It does not alter
+any existing role, database, or `postgresql.conf`.
+
+```bash
+# Generate and SAVE this password — you'll paste it into .env in step 5.
+DB_PASS=$(openssl rand -base64 24)
+echo "DB password: $DB_PASS"
+
+sudo -u postgres psql -c "CREATE ROLE bakery_user LOGIN PASSWORD '$DB_PASS';"
+sudo -u postgres psql -c "CREATE DATABASE bakery_billing OWNER bakery_user;"
+
+# Verify the existing databases are all still there and untouched:
+sudo -u postgres psql -c "\l"
+```
+
+## 5. Write the environment file
+
+```bash
+sudo -u bakery tee /opt/bakery-billing/backend/.env >/dev/null <<'EOF'
+PORT=4100
+HOST=127.0.0.1
+DATABASE_URL="postgresql://bakery_user:PASTE_DB_PASSWORD_HERE@127.0.0.1:5432/bakery_billing?schema=public"
+JWT_ACCESS_SECRET="PASTE_SECRET_1"
+JWT_REFRESH_SECRET="PASTE_SECRET_2"
+JWT_ACCESS_EXPIRES_IN=15m
+JWT_REFRESH_EXPIRES_IN=30d
+ADMIN_SEED_NAME="Main Admin"
+ADMIN_SEED_EMAIL="admin@bakery.in"
+ADMIN_SEED_PASSWORD="PASTE_A_STRONG_ADMIN_PASSWORD"
+UPLOADS_DIR=/opt/bakery-billing/backend/uploads
+EOF
+
+sudo chmod 600 /opt/bakery-billing/backend/.env
+
+# Generate the two JWT secrets and the admin password, then paste them in:
+openssl rand -hex 32     # -> JWT_ACCESS_SECRET
+openssl rand -hex 32     # -> JWT_REFRESH_SECRET  (must differ from the above)
+openssl rand -base64 18  # -> ADMIN_SEED_PASSWORD
+
+sudo -u bakery nano /opt/bakery-billing/backend/.env
+```
+
+`GEMINI_API_KEY` (in-app AI help chat) and `GOOGLE_CLIENT_ID` ("Continue with
+Google") are optional — leave them out and those two features return a clear
+"not configured" error while everything else works.
+
+## 6. Build and start the backend
+
+```bash
+cd /opt/bakery-billing/backend
+sudo -u bakery mkdir -p uploads/products
+sudo -u bakery npm ci
+sudo -u bakery npx prisma generate
+sudo -u bakery npx prisma migrate deploy      # creates the schema in bakery_billing only
+sudo -u bakery npm run build
+
+sudo cp /opt/bakery-billing/src/deploy/bakery-backend.service /etc/systemd/system/
+sudo systemctl daemon-reload
+sudo systemctl enable --now bakery-backend
+sudo systemctl status bakery-backend --no-pager
+
+# Should print {"status":"ok","db":"connected",...}
+curl -s http://127.0.0.1:4100/health
+
+# Confirm we are on 4100/localhost only and nothing else moved:
+sudo ss -tlnp | grep -E ':(80|443|4100|8000|8001|5432) '
+```
+
+The last command should show 8000, 8001, 5432 exactly as before, plus a new
+`127.0.0.1:4100` line. Port 4100 must **not** appear as `0.0.0.0:4100`.
+
+## 7. nginx + HTTPS
+
+```bash
+sudo cp /opt/bakery-billing/src/deploy/nginx-backend.conf \
+        /etc/nginx/sites-available/bakeryapi.dofida.in.conf
+sudo ln -s /etc/nginx/sites-available/bakeryapi.dofida.in.conf /etc/nginx/sites-enabled/
+
+sudo nginx -t          # MUST say "syntax is ok / test is successful" before reloading
+sudo systemctl reload nginx     # reload, NOT restart — existing sites keep serving
+
+sudo certbot --nginx -d bakeryapi.dofida.in      # only touches this one server block
+
+curl -s https://bakeryapi.dofida.in/health
+```
+
+If `nginx -t` fails, **do not reload** — fix the file first; the running config
+stays live and the other sites are unaffected.
+
+Do **not** open port 4100 in the firewall. The API is reached only through
+nginx on 443.
+
+## 8. Log in
+
+The admin account is seeded on first boot from `ADMIN_SEED_EMAIL` /
+`ADMIN_SEED_PASSWORD`. The seed is idempotent and never overwrites an existing
+admin. Log into the APK with those credentials, or self-register a bakery
+owner from the app's register screen (30-day trial).
+
+---
+
+## Updating after a code change
+
+```bash
+cd /opt/bakery-billing/src && sudo -u bakery git pull
+cd backend
+sudo -u bakery npm ci
+sudo -u bakery npx prisma migrate deploy
+sudo -u bakery npm run build
+sudo systemctl restart bakery-backend
+```
+
+## Logs / troubleshooting
+
+```bash
+sudo journalctl -u bakery-backend -f          # app logs
+sudo journalctl -u bakery-backend -n 100 --no-pager
+sudo tail -f /var/log/nginx/error.log
+```
+
+## Backups (set this up before real data goes in)
+
+```bash
+sudo -u postgres pg_dump bakery_billing | gzip > /var/backups/bakery_$(date +%F).sql.gz
+```
+
+Add to root's crontab for a nightly dump plus the uploads dir:
+
+```
+0 2 * * * sudo -u postgres pg_dump bakery_billing | gzip > /var/backups/bakery_$(date +\%F).sql.gz
+15 2 * * * tar czf /var/backups/bakery_uploads_$(date +\%F).tar.gz /opt/bakery-billing/backend/uploads
+```
+
+## Rollback / full removal
+
+Removing this deploy leaves the plantbill stack completely intact:
+
+```bash
+sudo systemctl disable --now bakery-backend
+sudo rm /etc/systemd/system/bakery-backend.service && sudo systemctl daemon-reload
+sudo rm /etc/nginx/sites-enabled/bakeryapi.dofida.in.conf
+sudo nginx -t && sudo systemctl reload nginx
+sudo -u postgres psql -c "DROP DATABASE bakery_billing;"
+sudo -u postgres psql -c "DROP ROLE bakery_user;"
+sudo rm -rf /opt/bakery-billing
+```

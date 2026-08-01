@@ -10,8 +10,8 @@ Wants=postgresql@16-main.service
 Type=simple
 User=bakery
 Group=bakery
-WorkingDirectory=/opt/bakery-billing/backend
-EnvironmentFile=/opt/bakery-billing/backend/.env
+WorkingDirectory=/var/www/bakery-billing/backend
+EnvironmentFile=/var/www/bakery-billing/backend/.env
 ExecStart=/usr/bin/node dist/server.js
 Restart=on-failure
 RestartSec=5
@@ -22,7 +22,7 @@ PrivateTmp=true
 ProtectSystem=full
 ProtectHome=true
 # Leading "-" so a missing uploads dir doesn't make the unit refuse to start.
-ReadWritePaths=-/opt/bakery-billing/backend/uploads
+ReadWritePaths=-/var/www/bakery-billing/backend/uploads
 
 [Install]
 WantedBy=multi-user.target

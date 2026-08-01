@@ -36,17 +36,42 @@ node -v && npm -v
 ## 2. Create the service user and app directory
 
 ```bash
-sudo useradd --system --create-home --home-dir /opt/bakery-billing --shell /usr/sbin/nologin bakery
+sudo useradd --system --create-home --home-dir /var/www/bakery-billing --shell /usr/sbin/nologin bakery
 ```
 
-`useradd --create-home` already creates `/opt/bakery-billing` owned by
+`useradd --create-home` already creates `/var/www/bakery-billing` owned by
 `bakery`, so no extra `mkdir`/`chown` is needed.
+
+**Check first that no nginx site serves `/var/www` itself.** Living under the
+web root means that if some server block has `root /var/www;`, the whole
+source tree — including `.env` with the DB password and JWT secrets — becomes
+downloadable over HTTP. (`/opt` has no such exposure; this is the one cost of
+putting it here.)
+
+```bash
+grep -rn "root /var/www;\|root /var/www/;" /etc/nginx/sites-enabled/ /etc/nginx/nginx.conf
+```
+
+If that prints nothing, you're fine. If it prints a match, add a deny rule to
+that server block before continuing:
+
+```nginx
+location ^~ /bakery-billing/ { deny all; return 404; }
+```
+
+Either way, verify after step 7 that the tree is not reachable — both of these
+must return 404 or connection-refused, never file contents:
+
+```bash
+curl -sI http://bakeryapi.dofida.in/bakery-billing/backend/.env
+curl -sI https://<your-other-sites>/bakery-billing/backend/.env
+```
 
 ## 3. Clone the repo
 
 ```bash
-sudo -H -u bakery git clone https://github.com/Ahd4wnn/bakery-bill.git /opt/bakery-billing/src
-sudo ln -sfn /opt/bakery-billing/src/backend /opt/bakery-billing/backend
+sudo -H -u bakery git clone https://github.com/Ahd4wnn/bakery-bill.git /var/www/bakery-billing/src
+sudo ln -sfn /var/www/bakery-billing/src/backend /var/www/bakery-billing/backend
 ```
 
 The symlink keeps the systemd unit's `WorkingDirectory` stable across
@@ -72,7 +97,7 @@ ADMIN_PASS=$(openssl rand -hex 12)
 sudo -u postgres psql -c "CREATE ROLE bakery_user LOGIN PASSWORD '$DB_PASS';"
 sudo -u postgres psql -c "CREATE DATABASE bakery_billing OWNER bakery_user;"
 
-sudo tee /opt/bakery-billing/backend/.env >/dev/null <<EOF
+sudo tee /var/www/bakery-billing/backend/.env >/dev/null <<EOF
 PORT=4100
 HOST=127.0.0.1
 DATABASE_URL="postgresql://bakery_user:${DB_PASS}@127.0.0.1:5432/bakery_billing?schema=public"
@@ -83,11 +108,11 @@ JWT_REFRESH_EXPIRES_IN=30d
 ADMIN_SEED_NAME="Main Admin"
 ADMIN_SEED_EMAIL="admin@bakery.in"
 ADMIN_SEED_PASSWORD="${ADMIN_PASS}"
-UPLOADS_DIR=/opt/bakery-billing/backend/uploads
+UPLOADS_DIR=/var/www/bakery-billing/backend/uploads
 EOF
 
-sudo chown bakery:bakery /opt/bakery-billing/backend/.env
-sudo chmod 600 /opt/bakery-billing/backend/.env
+sudo chown bakery:bakery /var/www/bakery-billing/backend/.env
+sudo chmod 600 /var/www/bakery-billing/backend/.env
 
 echo "=========================================="
 echo "  SAVE THIS — admin login for the app:"
@@ -111,16 +136,16 @@ Google") are optional — leave them out and those two features return a clear
 ## 6. Build and start the backend
 
 ```bash
-# -H sets HOME to /opt/bakery-billing; without it npm tries to write its
+# -H sets HOME to /var/www/bakery-billing; without it npm tries to write its
 # cache to /root/.npm and fails on permissions.
-cd /opt/bakery-billing/backend
+cd /var/www/bakery-billing/backend
 sudo -u bakery mkdir -p uploads/products
 sudo -H -u bakery npm ci
 sudo -H -u bakery npx prisma generate
 sudo -H -u bakery npx prisma migrate deploy   # creates the schema in bakery_billing only
 sudo -H -u bakery npm run build
 
-sudo cp /opt/bakery-billing/src/deploy/bakery-backend.service /etc/systemd/system/
+sudo cp /var/www/bakery-billing/src/deploy/bakery-backend.service /etc/systemd/system/
 sudo systemctl daemon-reload
 sudo systemctl enable --now bakery-backend
 sudo systemctl status bakery-backend --no-pager
@@ -138,7 +163,7 @@ The last command should show 8000, 8001, 5432 exactly as before, plus a new
 ## 7. nginx + HTTPS
 
 ```bash
-sudo cp /opt/bakery-billing/src/deploy/nginx-backend.conf \
+sudo cp /var/www/bakery-billing/src/deploy/nginx-backend.conf \
         /etc/nginx/sites-available/bakeryapi.dofida.in.conf
 sudo ln -s /etc/nginx/sites-available/bakeryapi.dofida.in.conf /etc/nginx/sites-enabled/
 
@@ -168,7 +193,7 @@ owner from the app's register screen (30-day trial).
 ## Updating after a code change
 
 ```bash
-cd /opt/bakery-billing/src && sudo -H -u bakery git pull
+cd /var/www/bakery-billing/src && sudo -H -u bakery git pull
 cd backend
 sudo -H -u bakery npm ci
 sudo -H -u bakery npx prisma migrate deploy
@@ -194,7 +219,7 @@ Add to root's crontab for a nightly dump plus the uploads dir:
 
 ```
 0 2 * * * sudo -u postgres pg_dump bakery_billing | gzip > /var/backups/bakery_$(date +\%F).sql.gz
-15 2 * * * tar czf /var/backups/bakery_uploads_$(date +\%F).tar.gz /opt/bakery-billing/backend/uploads
+15 2 * * * tar czf /var/backups/bakery_uploads_$(date +\%F).tar.gz /var/www/bakery-billing/backend/uploads
 ```
 
 ## Rollback / full removal
@@ -208,5 +233,5 @@ sudo rm /etc/nginx/sites-enabled/bakeryapi.dofida.in.conf
 sudo nginx -t && sudo systemctl reload nginx
 sudo -u postgres psql -c "DROP DATABASE bakery_billing;"
 sudo -u postgres psql -c "DROP ROLE bakery_user;"
-sudo rm -rf /opt/bakery-billing
+sudo rm -rf /var/www/bakery-billing
 ```

@@ -201,6 +201,41 @@ sudo -H -u bakery npm run build
 sudo systemctl restart bakery-backend
 ```
 
+## Web app — bakery.dofida.in
+
+The Flutter web build is served as static files by nginx. It is built on the
+dev machine (the VPS has no Flutter SDK) and the output is uploaded.
+
+The document root is `/var/www/bakery-web`, deliberately **not** a directory
+inside the repo checkout: the checkout also contains `backend/.env`, and an
+nginx `root` at any ancestor of that file would publish your database password
+and JWT secrets.
+
+```bash
+# On the VPS, once:
+sudo mkdir -p /var/www/bakery-web
+sudo chown -R $USER:$USER /var/www/bakery-web
+```
+
+Upload `frontend/build/web/` from the dev machine into `/var/www/bakery-web/`,
+then:
+
+```bash
+sudo cp /var/www/bakery-billing/src/deploy/nginx-frontend.conf \
+        /etc/nginx/sites-available/bakery-web
+sudo ln -sf /etc/nginx/sites-available/bakery-web /etc/nginx/sites-enabled/bakery-web
+sudo nginx -t && sudo systemctl reload nginx     # reload, never restart
+sudo certbot --nginx -d bakery.dofida.in
+```
+
+The browser enforces CORS, so the API must name this origin explicitly —
+without it every request from the web app fails at the preflight:
+
+```bash
+echo 'CORS_ORIGINS="https://bakery.dofida.in"' | sudo tee -a /var/www/bakery-billing/backend/.env
+sudo systemctl restart bakery-backend
+```
+
 ## Logs / troubleshooting
 
 ```bash

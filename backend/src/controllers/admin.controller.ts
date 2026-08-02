@@ -1,7 +1,7 @@
 import { Request, Response } from "express";
 import bcrypt from "bcrypt";
 import { z } from "zod";
-import { Role } from "@prisma/client";
+import { Prisma, Role } from "@prisma/client";
 import { prisma } from "../config/prisma";
 import {
   buildExport,
@@ -153,19 +153,35 @@ export async function createOwner(req: Request, res: Response) {
 
   const passwordHash = await bcrypt.hash(password, 10);
 
-  const owner = await prisma.user.create({
-    data: { name, email, phone, passwordHash, role: Role.OWNER },
-  });
-  const bakery = await prisma.bakery.create({
-    data: {
-      name: bakeryName,
-      address: bakeryAddress,
-      phone: bakeryPhone,
-      email: bakeryEmail,
-      ownerId: owner.id,
-    },
-  });
-  await prisma.user.update({ where: { id: owner.id }, data: { bakeryId: bakery.id } });
+  // One transaction, as in `register()`: a half-completed create would leave a
+  // User with no Bakery that can neither be used nor re-created, because the
+  // email is already taken.
+  let owner;
+  let bakery;
+  try {
+    ({ owner, bakery } = await prisma.$transaction(async (tx) => {
+      const createdOwner = await tx.user.create({
+        data: { name, email, phone, passwordHash, role: Role.OWNER },
+      });
+      const createdBakery = await tx.bakery.create({
+        data: {
+          name: bakeryName,
+          address: bakeryAddress,
+          phone: bakeryPhone,
+          email: bakeryEmail,
+          ownerId: createdOwner.id,
+        },
+      });
+      await tx.user.update({ where: { id: createdOwner.id }, data: { bakeryId: createdBakery.id } });
+      return { owner: createdOwner, bakery: createdBakery };
+    }));
+  } catch (err) {
+    if (err instanceof Prisma.PrismaClientKnownRequestError && err.code === "P2002") {
+      res.status(409).json({ error: "A user with this email already exists" });
+      return;
+    }
+    throw err;
+  }
 
   res.status(201).json({
     owner: { id: owner.id, name: owner.name, email: owner.email, isActive: owner.isActive },

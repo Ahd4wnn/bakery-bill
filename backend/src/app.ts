@@ -25,7 +25,22 @@ export function createApp(): Express {
   const app = express();
 
   app.use(helmet());
-  app.use(cors());
+  // With CORS_ORIGINS set, only those browser origins may call the API. The
+  // callback form (rather than passing the array straight to `cors`) is what
+  // lets requests with no Origin through -- the mobile app, curl and
+  // server-to-server calls all omit it, and rejecting those would break the
+  // Android client.
+  app.use(
+    cors({
+      origin(origin, callback) {
+        if (!origin || env.corsOrigins.length === 0 || env.corsOrigins.includes(origin)) {
+          callback(null, true);
+          return;
+        }
+        callback(new Error(`Origin ${origin} is not allowed by CORS`));
+      },
+    }),
+  );
   app.use(morgan("dev"));
   app.use(express.json());
   app.use("/uploads", express.static(path.resolve(env.uploadsDir)));

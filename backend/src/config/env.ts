@@ -29,4 +29,13 @@ export const env = {
   // disabled (auth.controller.ts rejects it with a clear error) until this
   // is set.
   googleClientId: process.env.GOOGLE_CLIENT_ID,
+  // Comma-separated browser origins allowed to call this API, e.g.
+  // "https://bakery.dofida.in". Only browsers enforce CORS, so this does not
+  // affect the mobile app -- native Dio requests send no Origin header and are
+  // always allowed. Leave unset to allow every origin (fine for local dev,
+  // not for production).
+  corsOrigins: (process.env.CORS_ORIGINS ?? "")
+    .split(",")
+    .map((o) => o.trim())
+    .filter(Boolean),
 };

@@ -2,7 +2,7 @@ import crypto from "crypto";
 import { Request, Response } from "express";
 import bcrypt from "bcrypt";
 import { z } from "zod";
-import { Role } from "@prisma/client";
+import { Prisma, Role } from "@prisma/client";
 import { OAuth2Client } from "google-auth-library";
 import { env } from "../config/env";
 import { prisma } from "../config/prisma";
@@ -93,25 +93,42 @@ export async function register(req: Request, res: Response) {
   const passwordHash = await bcrypt.hash(password, 10);
   const trialEndsAt = new Date(Date.now() + TRIAL_DAYS * 24 * 60 * 60 * 1000);
 
-  const owner = await prisma.user.create({
-    data: { name, email, phone, passwordHash, role: Role.OWNER },
-  });
-  const bakery = await prisma.bakery.create({
-    data: {
-      name: bakeryName,
-      address: bakeryAddress,
-      phone: bakeryPhone,
-      email: bakeryEmail,
-      ownerId: owner.id,
-      trialEndsAt,
-      enforceSubscription: true,
-    },
-  });
-  const updatedOwner = await prisma.user.update({
-    where: { id: owner.id },
-    data: { bakeryId: bakery.id },
-    include: { bakery: true },
-  });
+  // All three writes in one transaction: a signup that fails partway used to
+  // leave a User with no Bakery behind, which both blocked the retry with
+  // "email already exists" and let the orphan log in to an unusable account.
+  let updatedOwner;
+  try {
+    updatedOwner = await prisma.$transaction(async (tx) => {
+      const owner = await tx.user.create({
+        data: { name, email, phone, passwordHash, role: Role.OWNER },
+      });
+      const bakery = await tx.bakery.create({
+        data: {
+          name: bakeryName,
+          address: bakeryAddress,
+          phone: bakeryPhone,
+          email: bakeryEmail,
+          ownerId: owner.id,
+          trialEndsAt,
+          enforceSubscription: true,
+        },
+      });
+      return tx.user.update({
+        where: { id: owner.id },
+        data: { bakeryId: bakery.id },
+        include: { bakery: true },
+      });
+    });
+  } catch (err) {
+    // Two signups racing on the same email both pass the check above; the
+    // unique index is what actually decides, so report that as a conflict
+    // rather than a server error.
+    if (err instanceof Prisma.PrismaClientKnownRequestError && err.code === "P2002") {
+      res.status(409).json({ error: "A user with this email already exists" });
+      return;
+    }
+    throw err;
+  }
 
   const accessToken = signAccessToken({ sub: updatedOwner.id, role: updatedOwner.role, bakeryId: updatedOwner.bakeryId });
   const refreshToken = signRefreshToken(updatedOwner.id);
@@ -184,24 +201,29 @@ export async function googleAuth(req: Request, res: Response) {
     const randomPasswordHash = await bcrypt.hash(crypto.randomUUID(), 10);
     const trialEndsAt = new Date(Date.now() + TRIAL_DAYS * 24 * 60 * 60 * 1000);
 
-    const owner = await prisma.user.create({
-      data: { name: name ?? bakeryName, email, passwordHash: randomPasswordHash, googleId, role: Role.OWNER },
-    });
-    const bakery = await prisma.bakery.create({
-      data: {
-        name: bakeryName,
-        address: bakeryAddress,
-        phone: bakeryPhone,
-        email: bakeryEmail,
-        ownerId: owner.id,
-        trialEndsAt,
-        enforceSubscription: true,
-      },
-    });
-    user = await prisma.user.update({
-      where: { id: owner.id },
-      data: { bakeryId: bakery.id },
-      include: { bakery: true },
+    // Transactional for the same reason as `register()` -- a partial failure
+    // here would strand a Google-linked User with no Bakery, and that account
+    // can never be re-registered because the googleId is already taken.
+    user = await prisma.$transaction(async (tx) => {
+      const owner = await tx.user.create({
+        data: { name: name ?? bakeryName, email, passwordHash: randomPasswordHash, googleId, role: Role.OWNER },
+      });
+      const bakery = await tx.bakery.create({
+        data: {
+          name: bakeryName,
+          address: bakeryAddress,
+          phone: bakeryPhone,
+          email: bakeryEmail,
+          ownerId: owner.id,
+          trialEndsAt,
+          enforceSubscription: true,
+        },
+      });
+      return tx.user.update({
+        where: { id: owner.id },
+        data: { bakeryId: bakery.id },
+        include: { bakery: true },
+      });
     });
   }
 

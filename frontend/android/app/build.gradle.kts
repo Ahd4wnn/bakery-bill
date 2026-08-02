@@ -1,5 +1,8 @@
 plugins {
     id("com.android.application")
+    // Required on AGP 8: without built-in Kotlin, nothing else compiles this
+    // module's Kotlin sources (MainActivity.kt).
+    id("org.jetbrains.kotlin.android")
     // The Flutter Gradle Plugin must be applied after the Android and Kotlin Gradle plugins.
     id("dev.flutter.flutter-gradle-plugin")
 }

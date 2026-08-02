@@ -1,6 +1,6 @@
 import { Router } from "express";
 import { Role } from "@prisma/client";
-import { requireAuth, requireRole } from "../middleware/auth.middleware";
+import { requireAuth, requireBakery, requireRole } from "../middleware/auth.middleware";
 import { asyncHandler } from "../utils/asyncHandler";
 import {
   createStaff,
@@ -14,7 +14,7 @@ import { getOwnerAnalytics } from "../controllers/analytics.controller";
 
 export const ownerRouter = Router();
 
-ownerRouter.use(requireAuth, requireRole(Role.OWNER));
+ownerRouter.use(requireAuth, requireRole(Role.OWNER), requireBakery);
 
 ownerRouter.get("/analytics", asyncHandler(getOwnerAnalytics));
 ownerRouter.get("/staff", asyncHandler(listStaff));
